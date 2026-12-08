@@ -5,9 +5,14 @@ set -euo pipefail
 TARGET_URL="${1:-http://localhost:8080/health}"
 SERVICE_NAME="${2:-nginx}"
 LOG_FILE="/tmp/watchdog_${SERVICE_NAME}.log"
+
+# Prevent overlapping executions using kernel-level file locking
+exec 200>"/tmp/watchdog_${SERVICE_NAME}.lock"
+flock -n 200 || { echo "Another instance for $SERVICE_NAME is already running. Exiting."; exit 0; }
+
 TMP_RESPONSE=$(mktemp)
 
-# Ensure temporary file is always removed, even on error or Ctrl+C
+# Ensure temporary file is always removed, even on error or SIGINT/SIGTERM
 cleanup() {
     rm -f "$TMP_RESPONSE"
 }
@@ -19,7 +24,7 @@ log_msg() {
 
 check_health() {
     local http_code
-    # Capture HTTP status code without failing the script immediately on curl exit error
+    # Capture HTTP status code without triggering set -e immediately on curl failure
     http_code=$(curl -s -o "$TMP_RESPONSE" -w "%{http_code}" --max-time 5 "$TARGET_URL" || echo "000")
 
     if [[ "$http_code" == "200" ]]; then
@@ -47,3 +52,5 @@ main() {
 }
 
 main
+
+
